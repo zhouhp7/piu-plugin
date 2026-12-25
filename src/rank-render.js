@@ -28,15 +28,15 @@ export const RANK_IMAGE_WIDTH = scaledDimension(RANK_LAYOUT_WIDTH);
 const isNumber = value => typeof value === 'number' && Number.isFinite(value);
 
 /** The board exposes no nationality; use the followed-list scope by default. */
-export function formatRankBasis(rankBasis = 'followed') {
+export function formatRankBasis(rankBasis = 'followed', limit = 10000) {
   if (rankBasis === 'country') return {
     heading: '中国名次*',
-    footnote: '* 中国名次按全球前 1000 中的中国玩家计算，不代表全部中国玩家名次。',
+    footnote: `* 中国名次按全球前 ${limit} 中的中国玩家计算，不代表全部中国玩家名次。`,
   };
   if (rankBasis !== 'followed') throw new TypeError('rankBasis must be followed or country');
   return {
     heading: '关注内名次*',
-    footnote: '* 关注内名次在本次关注名单中、且进入全球前 1000 的玩家之间计算。',
+    footnote: `* 关注内名次在本次关注名单中、且进入全球前 ${limit} 的玩家之间计算。`,
   };
 }
 
@@ -177,7 +177,8 @@ function rowOrder(left, right) {
 export async function renderRankComparison({ title, current, previous = null, rows = [], scopeLabel, rankBasis = 'followed' } = {}) {
   if (!current || typeof current !== 'object') throw new TypeError('current snapshot metadata is required');
   if (!Array.isArray(rows)) throw new TypeError('rows must be an array');
-  const basis = formatRankBasis(rankBasis);
+  const limit = Number.isInteger(current.count) && current.count > 0 ? current.count : (Array.isArray(current.entries) && current.entries.length ? current.entries.length : 1000);
+  const basis = formatRankBasis(rankBasis, limit);
   const rawSourceTime = rows.some(row => {
     const value = row.current?.lastPlayedAt ?? row.previous?.lastPlayedAt;
     return value && !/(?:Z|[+-]\d{2}:?\d{2})$/.test(value);
@@ -197,7 +198,7 @@ export async function renderRankComparison({ title, current, previous = null, ro
     : '缺少历史快照：仅展示当前数据，所有变动留空；不会推算或补造过去成绩。';
   const footerLines = [
     basis.footnote,
-    `NEW 相对基准日新上榜 · BACK 再次上榜 · OUT 本次未进入前 1000。 ${comparisonNote}`,
+    `NEW 相对基准日新上榜 · BACK 再次上榜 · OUT 本次未进入前 ${limit}。 ${comparisonNote}`,
   ];
   if (rawSourceTime) footerLines.push('* 带时区数据统一显示为 GMT+8；未标明时区的数据保留官网原文。');
   const tableBottom = TABLE_TOP + HEADER_HEIGHT + bodyHeight;
@@ -208,7 +209,7 @@ export async function renderRankComparison({ title, current, previous = null, ro
   ctx.fillStyle = '#ffffff'; ctx.fillRect(MARGIN, 24, TABLE_WIDTH, 108);
   ctx.fillStyle = '#163b66'; ctx.fillRect(MARGIN, 24, 7, 108);
   text(ctx, title || 'PIU PHOENIX 2 · PUMBILITY 关注榜', MARGIN + 26, 61, TABLE_WIDTH - 400, 34, INK, 700, 'left');
-  text(ctx, scopeLabel || '全球前 1000', RANK_LAYOUT_WIDTH - MARGIN - 22, 60, 350, 23, MUTED, 600, 'right');
+  text(ctx, scopeLabel || `全球前 ${limit}`, RANK_LAYOUT_WIDTH - MARGIN - 22, 60, 350, 23, MUTED, 600, 'right');
   const sourceUpdated = current.sourceUpdatedAt ? `   ·   官网更新时间：${lastPlayedLabel(current.sourceUpdatedAt)}` : '';
   text(ctx, `本次：${sourceLabel(current)}    对比：${sourceLabel(previous)}    关注 ${rows.length} 位 · 本次上榜 ${rows.filter(row => row.current).length} 位${sourceUpdated}`, MARGIN + 26, 105, TABLE_WIDTH - 52, 24, INK, 400, 'left');
 

@@ -17,11 +17,24 @@ function fixture(pages,{login=false}={}) {
  const browser={async context(){return{async route(){},async newPage(){return page;},async storageState(){return{cookies:[],origins:[]};},async close(){closed=true;}};},async close(){}};
  return{reader:new RankingReader({}, {browser}),closed:()=>closed};
 }
-test('ranking reader includes hidden source rows and returns exactly1000 with audit',async()=>{
+test('ranking reader includes hidden source rows and returns full leaderboard up to 10000 with audit',async()=>{
  const f=fixture({1:html(1,1000)});
  const data=await f.reader.fetch({});
  assert.equal(data.entries.length,1000);assert.equal(data.entries.at(-1).worldRank,1000);
  assert.equal(data.audit.count,1000);assert.ok(data.capturedAt);assert.equal(f.closed(),true);
+ const tenK=fixture({1:html(1,10000)});
+ const big=await tenK.reader.fetch({});
+ assert.equal(big.entries.length,10000);assert.equal(big.entries.at(-1).worldRank,10000);
+ assert.equal(big.audit.count,10000);assert.equal(tenK.closed(),true);
+});
+test('keepAlive detects HTTP 200 login redirect pages as RANK_AUTH',async()=>{
+ const page={
+  async goto(){return{ok:()=>true};},
+  async evaluate(){return{ok:true,url:'https://www.piugame.com/leaderboard/pumbility_ranking.php?t=&page=1',text:'<script>alert("Please try again after logging in.");document.location.replace("/login.php");</script><form id="login_fs"><input name="mb_password"></form>'};},
+ };
+ const browser={async context(){return{async newPage(){return page;},async storageState(){return{cookies:[],origins:[]};},async close(){}};},async close(){}};
+ const reader=new RankingReader({},{browser});
+ await assert.rejects(reader.keepAlive({}),{code:'RANK_AUTH'});
 });
 test('incomplete pages, repeated cross-page identities, and login redirects never produce a snapshot',async()=>{
  const incomplete=fixture({1:html(1,999)});

@@ -10,9 +10,9 @@ export const canonicalPlayer = entry => {
 export function parseFullPlayer(value) {
   let normalized;
   try { normalized = normalizeGameIdSelector(value); }
-  catch { throw new PiuError('RANK_ID', '请使用完整的 名称#四位标签，例如 SHAWN#1477；名称限 1 至 12 位英文字母或数字，不接受简称、空格或符号。'); }
-  const match = /^([A-Z0-9]{1,12})(#\d{4})$/.exec(normalized);
-  if (!match) throw new PiuError('RANK_ID', '请使用完整的 名称#四位标签，例如 SHAWN#1477；名称限 1 至 12 位英文字母或数字。');
+  catch { throw new PiuError('RANK_ID', '请使用完整的 名称#四位标签，例如 SHAWN#1477；名称限 1 至 20 位英文字母或数字，不接受简称、空格或符号。'); }
+  const match = /^([A-Z0-9]{1,20})(#\d{4})$/.exec(normalized);
+  if (!match) throw new PiuError('RANK_ID', '请使用完整的 名称#四位标签，例如 SHAWN#1477；名称限 1 至 20 位英文字母或数字。');
   return {gameId:match[1], tag:match[2]};
 }
 
@@ -71,7 +71,8 @@ function followedRanks(snapshot, follows) {
 export function buildRankComparison(current, previous, follows) {
   const currentRows = followedRanks(current, follows);
   const previousRows = previous ? followedRanks(previous, follows) : new Map();
-  return {current, previous, rankBasis: 'followed', scopeLabel: '关注用户 · 全球前 1000',
+  const limit = current?.count ?? current?.entries?.length ?? 10000;
+  return {current, previous, rankBasis: 'followed', scopeLabel: `关注用户 · 全球前 ${limit}`,
     rows: follows.map(follow => ({...follow, current: currentRows.get(follow.playerKey) ?? null,
       previous: previousRows.get(follow.playerKey) ?? null,
       status: currentRows.has(follow.playerKey) && !previousRows.has(follow.playerKey) ? 'NEW' : 'IN'}))};

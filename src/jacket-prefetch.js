@@ -38,7 +38,7 @@ export function parseJacketCataloguePage(html, {page = 1} = {}) {
     const source = `${item.attr('href') ?? ''} ${item.attr('onclick') ?? ''}`;
     for (const match of source.matchAll(/(?:[?&]|\b)page=(\d+)/g)) {
       const candidate = Number(match[1]);
-      if (candidate > page && candidate <= 1000) pages.add(candidate);
+      if (candidate > page && candidate <= 10000) pages.add(candidate);
     }
   });
   return {urls, nextPage: pages.has(page + 1) ? page + 1 : null};

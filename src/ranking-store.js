@@ -39,7 +39,7 @@ function identity(entry) {
   text(entry.playerKey, 'playerKey', {max: 1024});
   let gameId;
   try { gameId = normalizeGameIdName(entry.gameId); }
-  catch { throw invalid('排行榜 GAME ID 名称必须为 1 至 12 位英文字母或数字。'); }
+  catch { throw invalid('排行榜 GAME ID 名称必须为 1 至 20 位英文字母或数字。'); }
   const tag = text(entry.tag, 'tag', {max: 5});
   if (!/^#\d{4}$/.test(tag)) throw invalid('排行榜 GAME ID 标签必须为 # 加四位数字。');
   const playerKey = `game:${gameId}${tag}`;
@@ -71,8 +71,8 @@ function normalizeSnapshot(input, minEntries) {
   } else if (scheduledAt !== zoned01(date) || new Date(capturedAt) < new Date(scheduledAt)) {
     throw invalid('定时快照必须指向当日 GMT+8 的 1:00，且不能提前抓取。');
   }
-  if (!Array.isArray(input.entries) || input.entries.length < minEntries || input.entries.length > 1000) {
-    throw invalid(`排行榜必须包含 ${minEntries === 1000 ? '完整的 1000' : `${minEntries} 至 1000`} 条记录；不完整的抓取不会入库。`);
+  if (!Array.isArray(input.entries) || input.entries.length < minEntries || input.entries.length > 10000) {
+    throw invalid(`排行榜必须包含 ${minEntries} 至 10000 条记录；不完整的抓取不会入库。`);
   }
   const keys = new Set();
   let previousRank = 0;
@@ -110,13 +110,13 @@ function metadata(row) {
 export class RankingStore {
   constructor({filename, minEntries = 1000} = {}) {
     if (typeof filename !== 'string' || !filename) throw new TypeError('RankingStore requires filename.');
-    if (!Number.isInteger(minEntries) || minEntries < 1 || minEntries > 1000) throw new TypeError('minEntries must be between 1 and 1000.');
+    if (!Number.isInteger(minEntries) || minEntries < 1 || minEntries > 10000) throw new TypeError('minEntries must be between 1 and 10000.');
     if (filename !== ':memory:') mkdirSync(path.dirname(path.resolve(filename)), {recursive: true});
     this.minEntries = minEntries;
     this.db = new DatabaseSync(filename);
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     const version = this.db.prepare('PRAGMA user_version').get().user_version;
-    if (version > 1) { this.db.close(); throw new Error('Unsupported ranking database schema.'); }
+    if (version > 2) { this.db.close(); throw new Error('Unsupported ranking database schema.'); }
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS ranking_snapshots (
         id INTEGER PRIMARY KEY,
@@ -125,7 +125,7 @@ export class RankingStore {
         captured_at TEXT NOT NULL,
         source_updated_at TEXT,
         kind TEXT NOT NULL CHECK (kind IN ('scheduled','manual','catchup')),
-        entry_count INTEGER NOT NULL CHECK (entry_count BETWEEN 1 AND 1000),
+        entry_count INTEGER NOT NULL CHECK (entry_count BETWEEN 1 AND 10000),
         audit_json TEXT NOT NULL,
         UNIQUE(date, kind, captured_at)
       );
@@ -146,8 +146,39 @@ export class RankingStore {
         entry_json TEXT NOT NULL,
         UNIQUE(owner, player_key)
       );
-      PRAGMA user_version = 1;
     `);
+    if (version === 1) {
+      this.db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;');
+      try {
+        this.db.exec(`
+          CREATE TABLE ranking_snapshots_v2 (
+            id INTEGER PRIMARY KEY,
+            date TEXT NOT NULL,
+            scheduled_at TEXT,
+            captured_at TEXT NOT NULL,
+            source_updated_at TEXT,
+            kind TEXT NOT NULL CHECK (kind IN ('scheduled','manual','catchup')),
+            entry_count INTEGER NOT NULL CHECK (entry_count BETWEEN 1 AND 10000),
+            audit_json TEXT NOT NULL,
+            UNIQUE(date, kind, captured_at)
+          );
+          INSERT INTO ranking_snapshots_v2 (id,date,scheduled_at,captured_at,source_updated_at,kind,entry_count,audit_json)
+            SELECT id,date,scheduled_at,captured_at,source_updated_at,kind,entry_count,audit_json FROM ranking_snapshots;
+          DROP TABLE ranking_snapshots;
+          ALTER TABLE ranking_snapshots_v2 RENAME TO ranking_snapshots;
+          CREATE INDEX IF NOT EXISTS ranking_snapshots_date ON ranking_snapshots(date, captured_at);
+          PRAGMA user_version = 2;
+        `);
+        this.db.exec('COMMIT;');
+      } catch (error) {
+        this.db.exec('ROLLBACK;');
+        throw error;
+      } finally {
+        this.db.exec('PRAGMA foreign_keys = ON;');
+      }
+    } else if (version === 0) {
+      this.db.exec('PRAGMA user_version = 2;');
+    }
   }
 
   saveSnapshot(input) {

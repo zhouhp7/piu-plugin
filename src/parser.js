@@ -8,10 +8,10 @@ const numeric = value => {
   return /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : null;
 };
 
-/** Official profile names are ASCII letters/digits, 1–12 characters, and case-insensitive. */
+/** Official profile names are ASCII letters/digits, 1–20 characters, and case-insensitive. */
 export function normalizeGameIdName(value) {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9]{1,12}$/.test(value.trim())) {
-    throw new PiuError('GAME_ID_FORMAT', '档案名称须为 1–12 位 ASCII 字母或数字，不允许内部空格或其他字符。');
+  if (typeof value !== 'string' || !/^[A-Za-z0-9]{1,20}$/.test(value.trim())) {
+    throw new PiuError('GAME_ID_FORMAT', '档案名称须为 1–20 位 ASCII 字母或数字，不允许内部空格或其他字符。');
   }
   return value.trim().toUpperCase();
 }
@@ -22,7 +22,7 @@ export function normalizeGameIdSelector(value = '') {
   if (!query) return '';
   const match = /^([^#]+?)\s*#\s*([0-9]{4})$/.exec(query);
   if (!match || query.length > 160) {
-    throw new PiuError('GAME_ID_FORMAT', '完整档案标识须为 1–12 位字母数字名称#四位标签，例如 ZANTING#9403。');
+    throw new PiuError('GAME_ID_FORMAT', '完整档案标识须为 1–20 位字母数字名称#四位标签，例如 ZANTING#9403。');
   }
   return `${normalizeGameIdName(match[1])}#${match[2]}`;
 }

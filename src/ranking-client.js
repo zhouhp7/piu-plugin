@@ -3,6 +3,8 @@ import {parseRankingPage, auditRanking} from './ranking-parser.js';
 import {PiuError} from './errors.js';
 
 export const RANKING_URL = `${PIU_ORIGIN}/leaderboard/pumbility_ranking.php`;
+export const MIN_RANK_ENTRIES = 1000;
+export const MAX_RANK_ENTRIES = 10000;
 const AUTH_HOSTS = new Set(['piugame.com', 'www.piugame.com', 'api.am-pass.net', 'am-pass.net', 'www.am-pass.net']);
 
 /** A separate, explicitly authorized session for the bot's shared daily collector. */
@@ -31,8 +33,8 @@ export class RankingReader {
       const pages = new Set();
       let number = 1;
       let sourceUpdatedAt = null;
-      while (entries.length < 1000) {
-        if (pages.has(number) || pages.size >= 100 || number < 1 || number > 1000) {
+      while (entries.length < MAX_RANK_ENTRIES) {
+        if (pages.has(number) || pages.size >= 1000 || number < 1 || number > MAX_RANK_ENTRIES) {
           throw new PiuError('RANK_INCOMPLETE', '排行榜分页异常，未保存不完整快照。');
         }
         pages.add(number);
@@ -50,12 +52,12 @@ export class RankingReader {
           if (keys.has(entry.playerKey)) throw new PiuError('RANK_INCOMPLETE', '排行榜跨页出现重复档案，已停止入库。');
           keys.add(entry.playerKey); entries.push(entry);
         }
-        if (entries.length >= 1000) break;
-        if (!result.nextPage) throw new PiuError('RANK_INCOMPLETE', `只读取到 ${entries.length} 条，未保存不完整的前 1000 名快照。`);
+        if (entries.length >= MAX_RANK_ENTRIES) break;
+        if (!result.nextPage) break;
         number = result.nextPage;
       }
-      if (entries.length !== 1000 || entries[0]?.worldRank !== 1 || entries.some((row, index) => index > 0 && row.worldRank < entries[index - 1].worldRank)) {
-        throw new PiuError('RANK_INCOMPLETE', '全球前 1000 名校验失败，未保存快照。');
+      if (entries.length < MIN_RANK_ENTRIES || entries.length > MAX_RANK_ENTRIES || entries[0]?.worldRank !== 1 || entries.some((row, index) => index > 0 && row.worldRank < entries[index - 1].worldRank)) {
+        throw new PiuError('RANK_INCOMPLETE', `只读取到 ${entries.length} 条或名次校验失败，未保存不完整的排行榜快照。`);
       }
       return {entries, audit: auditRanking(entries), sourceUpdatedAt, startedAt,
         capturedAt: new Date().toISOString(), state: rankingSessionState(await context.storageState())};
@@ -69,13 +71,22 @@ export class RankingReader {
       // Establish an official same-origin document, then issue a body-free session request.
       await page.goto(`${PIU_ORIGIN}/robots.txt`, {waitUntil: 'domcontentloaded'});
       const result = await page.evaluate(async url => {
-        const response = await fetch(url, {method: 'HEAD', credentials: 'same-origin', redirect: 'follow',
+        const response = await fetch(url, {method: 'GET', credentials: 'same-origin', redirect: 'follow',
           signal: AbortSignal.timeout(15000)});
-        return {ok: response.ok, url: response.url};
-      }, RANKING_URL);
+        const text = response.ok ? await response.text() : '';
+        return {ok: response.ok, url: response.url, text};
+      }, `${RANKING_URL}?t=&page=1`);
       const target = new URL(result.url);
       if (!result.ok || target.origin !== PIU_ORIGIN || target.pathname !== '/leaderboard/pumbility_ranking.php') {
         throw new PiuError('RANK_AUTH', '排行榜采集会话已失效，请机器人主人私聊 #piu ranklogin 重新授权。');
+      }
+      try {
+        parseRankingPage(result.text, {page: 1});
+      } catch (error) {
+        if (error?.code === 'AUTH_REQUIRED' || /login\.php|Please try again after logging in/i.test(result.text)) {
+          throw new PiuError('RANK_AUTH', '排行榜采集会话已失效，请机器人主人私聊 #piu ranklogin 重新授权。');
+        }
+        throw error;
       }
       return {state: rankingSessionState(await context.storageState())};
     } finally { await context.close(); }

@@ -6,7 +6,7 @@ const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim().normalize
 const changed = message => new PiuError('RANKING_PAGE_CHANGED', message);
 const gameName = value => {
   try { return normalizeGameIdName(value); }
-  catch { throw changed('排行榜名称须为 1 至 12 位英文字母或数字，未保存数据。'); }
+  catch { throw changed('排行榜名称须为 1 至 20 位英文字母或数字，未保存数据。'); }
 };
 
 /** Public identity is the complete name and tag, never the four digits alone. */
@@ -66,7 +66,7 @@ function nextPage($, page) {
     const isNext = node.attr('rel') === 'next' || node.hasClass('next') || node.find('.next').length > 0;
     if (!isNext) return;
     const candidate = /(?:[?&]|\b)page=(\d+)/i.exec(`${node.attr('href') ?? ''} ${node.attr('onclick') ?? ''}`)?.[1];
-    if (candidate && Number(candidate) > page && Number(candidate) <= 1000) result = Number(candidate);
+    if (candidate && Number(candidate) > page && Number(candidate) <= 10000) result = Number(candidate);
   });
   return result;
 }
@@ -84,21 +84,25 @@ export function parseRankingPage(html, {page = 1} = {}) {
   }
   const keys = new Set();
   let previousRank = 0;
-  const entries = rows.toArray().map(element => {
+  const entries = [];
+  for (const element of rows.toArray()) {
     const row = $(element);
-    const gameId = gameName(row.find('.profile_name.pl0').first().text());
+    const rawName = clean(row.find('.profile_name.pl0').first().text());
     const tag = clean(row.find('.profile_name.st1').first().text());
-    const playerKey = rankingPlayerKey(gameId, tag);
-    if (keys.has(playerKey)) throw changed(`排行榜重复出现完整档案 ${gameId}${tag}，未保存快照。`);
-    keys.add(playerKey);
     const worldRank = rankOf(row);
     if (worldRank < previousRank) throw changed('排行榜名次顺序异常，未保存快照。');
     previousRank = worldRank;
+    // Skip deleted/blank placeholder rows occasionally returned by the official board (empty name + "#").
+    if (!rawName && tag === '#') continue;
+    const gameId = gameName(rawName);
+    const playerKey = rankingPlayerKey(gameId, tag);
+    if (keys.has(playerKey)) throw changed(`排行榜重复出现完整档案 ${gameId}${tag}，未保存快照。`);
+    keys.add(playerKey);
     const score = number(row.find('.score .tt').first().text());
     if (score === null) throw changed(`无法读取 ${gameId}${tag} 的 Pumbility 分数。`);
-    return {playerKey, gameId, tag, worldRank, score, country: null,
-      ...lastPlay(row.find('.date .tt').first().text())};
-  });
+    entries.push({playerKey, gameId, tag, worldRank, score, country: null,
+      ...lastPlay(row.find('.date .tt').first().text())});
+  }
   // A daily refresh notice is cadence, not proof of an actual source-update timestamp.
   const sourceUpdatedAt = clean(rows.first().parent('ul.pumbilitySt').attr('data-updated-at')) || null;
   return {entries, nextPage: nextPage($, page), sourceUpdatedAt};

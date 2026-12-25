@@ -13,12 +13,12 @@ export function lookupWorldRank(filename, playerName, {onError} = {}) {
     // A short read-only connection never creates a missing database or owns the
     // ranking scheduler's writer. SQLite can read its committed WAL snapshots.
     db = new DatabaseSync(filename, {readOnly: true});
-    const snapshot = db.prepare(`SELECT id,captured_at FROM ranking_snapshots
-      WHERE entry_count = 1000 ORDER BY captured_at DESC,id DESC LIMIT 1`).get();
+    const snapshot = db.prepare(`SELECT id,captured_at,entry_count FROM ranking_snapshots
+      WHERE entry_count >= 1000 ORDER BY captured_at DESC,id DESC LIMIT 1`).get();
     if (!snapshot) return null;
     const row = db.prepare(`SELECT world_rank FROM ranking_entries
       WHERE snapshot_id = ? AND player_key = ?`).get(snapshot.id, `game:${identity}`);
-    if (!Number.isInteger(row?.world_rank) || row.world_rank < 1 || row.world_rank > 1000) return null;
+    if (!Number.isInteger(row?.world_rank) || row.world_rank < 1 || row.world_rank > Math.max(10000, snapshot.entry_count)) return null;
     return {worldRank: row.world_rank, capturedAt: snapshot.captured_at};
   } catch (error) {
     // Ranking is optional for B50; an absent/unreadable cache must not prevent

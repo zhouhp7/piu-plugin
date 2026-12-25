@@ -176,7 +176,7 @@ test('invalid GAME ID names cannot enter snapshot or follow storage', t => {
   const store = memory(t);
   store.saveSnapshot(snapshot());
   store.follow('owner',entries());
-  for (const gameId of ['', 'A B', 'TOOLONGNAME123', 'NAME_', 'NAME-', '中文', 'ＡＢＣ', 'A\tB']) {
+  for (const gameId of ['', 'A B', 'A'.repeat(21), 'NAME_', 'NAME-', '中文', 'ＡＢＣ', 'A\tB']) {
     const batch = entries(); batch[0].gameId = gameId;
     assert.throws(() => store.saveSnapshot(snapshot({capturedAt:'2026-11-02T17:01:00Z',entries:batch})),{code:'RANK_SNAPSHOT'});
     assert.throws(() => store.follow('owner',batch),{code:'RANK_SNAPSHOT'});
