@@ -1,10 +1,11 @@
+import {RANK_SIZE} from './ranking-limit.js';
 import {BrowserManager, PIU_ORIGIN} from './browser.js';
 import {parseRankingPage, auditRanking} from './ranking-parser.js';
 import {PiuError} from './errors.js';
 
 export const RANKING_URL = `${PIU_ORIGIN}/leaderboard/pumbility_ranking.php`;
-export const MIN_RANK_ENTRIES = 1000;
-export const MAX_RANK_ENTRIES = 10000;
+export const MIN_RANK_ENTRIES = RANK_SIZE;
+export const MAX_RANK_ENTRIES = RANK_SIZE;
 const AUTH_HOSTS = new Set(['piugame.com', 'www.piugame.com', 'api.am-pass.net', 'am-pass.net', 'www.am-pass.net']);
 
 /** A separate, explicitly authorized session for the bot's shared daily collector. */
@@ -34,7 +35,7 @@ export class RankingReader {
       let number = 1;
       let sourceUpdatedAt = null;
       while (entries.length < MAX_RANK_ENTRIES) {
-        if (pages.has(number) || pages.size >= 1000 || number < 1 || number > MAX_RANK_ENTRIES) {
+        if (pages.has(number) || pages.size >= MAX_RANK_ENTRIES || number < 1 || number > MAX_RANK_ENTRIES) {
           throw new PiuError('RANK_INCOMPLETE', '排行榜分页异常，未保存不完整快照。');
         }
         pages.add(number);
@@ -49,6 +50,7 @@ export class RankingReader {
         const result = parseRankingPage(await page.content(), {page: number});
         sourceUpdatedAt ??= result.sourceUpdatedAt;
         for (const entry of result.entries) {
+          if (entries.length === RANK_SIZE) break;
           if (keys.has(entry.playerKey)) throw new PiuError('RANK_INCOMPLETE', '排行榜跨页出现重复档案，已停止入库。');
           keys.add(entry.playerKey); entries.push(entry);
         }
@@ -56,8 +58,9 @@ export class RankingReader {
         if (!result.nextPage) break;
         number = result.nextPage;
       }
-      if (entries.length < MIN_RANK_ENTRIES || entries.length > MAX_RANK_ENTRIES || entries[0]?.worldRank !== 1 || entries.some((row, index) => index > 0 && row.worldRank < entries[index - 1].worldRank)) {
-        throw new PiuError('RANK_INCOMPLETE', `只读取到 ${entries.length} 条或名次校验失败，未保存不完整的排行榜快照。`);
+      if (entries.length !== RANK_SIZE || entries[0]?.worldRank !== 1 ||
+          entries.some((row, index) => row.worldRank > RANK_SIZE || (index > 0 && row.worldRank < entries[index - 1].worldRank))) {
+        throw new PiuError('RANK_INCOMPLETE', `全球前 ${RANK_SIZE} 名采集不完整或名次异常（读取 ${entries.length} 条），未保存快照。`);
       }
       return {entries, audit: auditRanking(entries), sourceUpdatedAt, startedAt,
         capturedAt: new Date().toISOString(), state: rankingSessionState(await context.storageState())};

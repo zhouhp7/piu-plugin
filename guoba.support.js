@@ -159,7 +159,7 @@ export function supportGuoba() {
         {
           field: 'rankEnabled',
           label: '启用排行榜采集守护',
-          bottomHelpMessage: '每日 GMT+8 01:00 保存全球排行榜快照，失败后当天每 30 分钟补采至成功',
+          bottomHelpMessage: '每日 GMT+8 01:00 保存全球前 10000 名快照，失败后当天每 30 分钟补采至成功',
           component: 'Switch',
         },
         {

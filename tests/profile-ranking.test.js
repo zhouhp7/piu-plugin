@@ -14,7 +14,7 @@ function fixture(t) {
   t.after(() => {store.close(); rmSync(dataDir, {recursive: true, force: true});});
   const save = (capturedAt, playerName = 'ZANTING') => store.saveSnapshot({
     date: '20261103', capturedAt, kind: 'manual',
-    entries: Array.from({length: 1000}, (_, i) => ({
+    entries: Array.from({length: 10000}, (_, i) => ({
       playerKey: `game:${i === 994 ? playerName : `PLAYER${i + 1}`}#9403`,
       gameId: i === 994 ? playerName : `PLAYER${i + 1}`, tag: '#9403',
       worldRank: i + 1, score: 20000 - i, country: null, lastPlayedAt: null,
@@ -28,6 +28,7 @@ test('B50 rank uses exact complete identity and preserves its source profile', t
   f.save('2026-11-02T17:00:00Z');
   assert.deepEqual(lookupWorldRank(f.filename, 'ZANTING#9403'), {worldRank: 995, capturedAt: '2026-11-02T17:00:00.000Z'});
   assert.equal(lookupWorldRank(f.filename, 'PLAYER1#9403').worldRank, 1);
+  assert.equal(lookupWorldRank(f.filename, 'PLAYER10000#9403').worldRank, 10000);
   assert.equal(lookupWorldRank(f.filename, 'zanting#9403').worldRank,995);
   for (const identity of ['#9403', 'ZANTING', 'MISSING#9403']) {
     assert.equal(lookupWorldRank(f.filename, identity), null);

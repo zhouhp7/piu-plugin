@@ -17,15 +17,26 @@ function fixture(pages,{login=false}={}) {
  const browser={async context(){return{async route(){},async newPage(){return page;},async storageState(){return{cookies:[],origins:[]};},async close(){closed=true;}};},async close(){}};
  return{reader:new RankingReader({}, {browser}),closed:()=>closed};
 }
-test('ranking reader includes hidden source rows and returns full leaderboard up to 10000 with audit',async()=>{
- const f=fixture({1:html(1,1000)});
+test('ranking reader follows numeric pages and captures exactly the first 10000 rows',async()=>{
+ const pages={};
+ for(let page=1;page<=10;page++){
+  pages[page]=html((page-1)*1000+1,page===10?1001:1000,page+1);
+ }
+ pages[1]=pages[1].replace('rel="next"','');
+ const f=fixture(pages);
  const data=await f.reader.fetch({});
- assert.equal(data.entries.length,1000);assert.equal(data.entries.at(-1).worldRank,1000);
- assert.equal(data.audit.count,1000);assert.ok(data.capturedAt);assert.equal(f.closed(),true);
- const tenK=fixture({1:html(1,10000)});
- const big=await tenK.reader.fetch({});
- assert.equal(big.entries.length,10000);assert.equal(big.entries.at(-1).worldRank,10000);
- assert.equal(big.audit.count,10000);assert.equal(tenK.closed(),true);
+ assert.equal(data.entries.length,10000);
+ assert.equal(data.entries.at(-1).worldRank,10000);
+ assert.equal(data.audit.count,10000);
+ assert.ok(data.capturedAt);
+ assert.equal(f.closed(),true);
+});
+test('a truncated leaderboard cannot be accepted as a complete capture',async()=>{
+ for(const size of [1000,9999]){
+  const f=fixture({1:html(1,size)});
+  await assert.rejects(f.reader.fetch({}),{code:'RANK_INCOMPLETE'});
+  assert.equal(f.closed(),true);
+ }
 });
 test('keepAlive detects HTTP 200 login redirect pages as RANK_AUTH',async()=>{
  const page={

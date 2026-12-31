@@ -22,9 +22,9 @@ function describe(row) {
   let normalized;
   try { normalized = normalizeGameIdSelector(source); }
   catch { return null; }
-  const match = /^([A-Z0-9]{1,12})(#\d{4})$/.exec(normalized);
-  if (!match) return null;
-  return {row, name:match[1], tag:match[2], fullName:normalized};
+  if (!normalized) return null;
+  const [name, digits] = normalized.split('#');
+  return {row, name, tag:`#${digits}`, fullName:normalized};
 }
 
 function unique(matches) {

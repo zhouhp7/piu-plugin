@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {Vault} from '../src/vault.js';
+import {parseGameIds} from '../src/parser.js';
 import { createService } from '../src/service.js';
 import { PiuError } from '../src/errors.js';
 import { accountBindings } from '../src/account-bindings.js';
@@ -29,8 +34,8 @@ async function fixture(t, overrides = {}) {
     async deleteById(id) { calls.deletes.push(id); records.delete(id); },
     async list() { return Array.from(records.keys()); },
   };
-  const service = await createService({dataDir: '/unused', cacheMs: 120000, maxFetches: 3, sessionMaxAgeMs: 86400000}, {
-    vault, browser: {async close() {}, async context(saved) {
+  const service = await createService({dataDir: '/unused', cacheMs: 120000, maxFetches: 3, sessionMaxAgeMs: overrides.sessionMaxAgeMs ?? 86400000}, {
+    vault: overrides.vault ?? vault, browser: {async close() {}, async context(saved) {
       calls.imports.push(saved);
       if (overrides.onContext) await overrides.onContext();
       return {async newPage() { return {saved}; }, async storageState() { return overrides.importedState ?? saved; }, async close() { calls.closes++; }};
@@ -532,4 +537,67 @@ test('service.keepAliveAccount updates state, date, and handles auth expiration'
   const result2 = await f.service.keepAliveAccount(sessionId, 'acc2');
   assert.equal(result2.skipped, true);
   assert.equal(result2.reason, 'auth_expired');
+});
+
+test('logout drains scheduled keepalive using the real vault ID, including older bindings', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'piu-logout-'));
+  t.after(() => rm(directory, {recursive:true, force:true}));
+  const vault = new Vault({directory, key:'a'.repeat(64)});
+  const sid = vault.identity('owner');
+  const blocked = gate();
+  const f = await fixture(t, {vault, onFetch: async () => { blocked.start(); await blocked.waiting; }});
+  await vault.save('owner', {version:2, accounts:[{id:'a', savedAt:Date.now(), state:state('old'), gameIds:ids}]});
+  const active = f.service.keepAliveAccount(sid, 'a');
+  await blocked.ready;
+  try {
+    await assert.rejects(f.service.setDefault('owner', '1'), {code:'BUSY'});
+    const logout = f.service.unbind('owner');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal((await f.service.keepAliveAccount(sid, 'a')).reason, 'busy');
+    blocked.release();
+    await Promise.all([active, logout]);
+    assert.equal(await vault.load('owner'), null);
+    assert.equal((await f.service.keepAliveAccount(sid, 'a')).reason, 'no_accounts');
+    await assert.rejects(f.service.best50('owner'), {code:'AUTH_REQUIRED'});
+  } finally { blocked.release(); }
+});
+
+test('single-profile fallbacks stay separate, including existing records with placeholder ID 1', async t => {
+  const f = await fixture(t, {records:new Map()});
+  const card = name => parseGameIds(`<div class="subProfile_wrap"><div class="name_w"><p class="t2">${name}</p></div></div>`)[0];
+  const a = card('Alpha#0001'), b = card('Beta#0001');
+  assert.notEqual(a.id, b.id);
+  const bind = (key, profile) => f.callbacks.saveSession('owner', state(key),
+    {playerName:profile.playerName, gameIds:[profile]});
+  await bind('first', a);
+  await bind('second', b);
+  await bind('renewed', card('alpha#0001'));
+  assert.deepEqual((await f.service.gameIds('owner')).map(row => row.playerName), ['ALPHA#0001','BETA#0001']);
+  assert.equal(f.records.get('owner').accounts[0].state.cookies[0].value, 'renewed');
+  await f.service.unbind('owner');
+  await bind('legacy', {...a,id:'1'});
+  await bind('other', {...b,id:'1'});
+  assert.equal((await f.service.gameIds('owner')).length, 2);
+  await f.service.setDefault('owner', '2');
+  await bind('renewed-other', b);
+  assert.equal((await f.service.gameIds('owner'))[1].isDefault, true);
+});
+
+test('successful keepalive renews the local expiry window, failed attempts never renew it', async t => {
+  const day = 86400000;
+  const savedAt = Date.now() - 15 * day;
+  const account = {id:'a', state:state('old'), savedAt, gameIds:ids};
+  const records = new Map([['owner',{version:2, userKey:'owner', accounts:[account]}]]);
+  let fail = true;
+  const f = await fixture(t, {records, sessionMaxAgeMs:14*day,
+    onFetch: async () => { if (fail) throw new PiuError('NETWORK', 'offline'); }});
+  await assert.rejects(f.service.keepAliveAccount('owner','a'), {code:'NETWORK'});
+  await assert.rejects(f.service.best50('owner'), {code:'AUTH_REQUIRED'});
+  fail = false;
+  await f.service.keepAliveAccount('owner','a');
+  assert.equal(records.get('owner').accounts[0].savedAt, savedAt);
+  assert.ok(!(await f.service.gameIds('owner'))[0].authExpired);
+  assert.ok(await f.service.best50('owner'));
+  records.get('owner').accounts[0].lastKeepAliveAt = savedAt;
+  await assert.rejects(f.service.best50('owner'), {code:'AUTH_REQUIRED'});
 });

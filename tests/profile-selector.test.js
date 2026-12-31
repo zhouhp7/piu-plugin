@@ -98,3 +98,13 @@ test('blank, malformed and unknown selections fail with static guidance and neve
   assert.strictEqual(resolveProfileSelector(rows,'BETA#2002'),rows[1]);
   assert.deepEqual(rows,original);
 });
+
+test('13–20 character names resolve by name, tag, full identity and ordinal', () => {
+  for (const length of [13, 20]) {
+    const name = 'A'.repeat(length);
+    const row = {playerName:name+'#0012'};
+    for (const selector of [name.toLowerCase(), '#0012', row.playerName, '1']) {
+      assert.strictEqual(resolveProfileSelector([row], selector), row);
+    }
+  }
+});

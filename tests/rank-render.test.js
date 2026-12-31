@@ -80,6 +80,8 @@ test('full identity keeps zero-padded tags and does not repeat suffix in name', 
 test('default scope is explicitly followed-list ranking and country requires opt-in', () => {
   assert.equal(formatRankBasis().heading, '关注内名次*');
   assert.match(formatRankBasis().footnote, /本次关注名单/);
+  assert.match(formatRankBasis().footnote, /全球前 10000/);
+  assert.match(formatRankBasis('followed', 1000).footnote, /历史快照/);
   assert.doesNotMatch(formatRankBasis().footnote, /中国/);
   assert.equal(formatRankBasis('country').heading, '中国名次*');
   assert.throws(() => formatRankBasis('guessed'), /rankBasis/);

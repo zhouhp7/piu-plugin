@@ -35,12 +35,23 @@ export async function createService(config, dependencies = {}) {
   const imports = new Map();
   const loginCallbacks = new Map();
   const imageTtl = Math.max(config.cacheMs, 10000);
-  const beginMutation = key => mutations.set(key, (mutations.get(key) ?? 0) + 1);
-  const endMutation = key => { const n = mutations.get(key) - 1; if (n) mutations.set(key, n); else mutations.delete(key); };
-  const clearUser = key => { cache.delete(key); };
+  // The scheduler only knows the vault ID, including for bindings saved before userKey was stored.
+  const sessionIdFor = userKey => vault.identity?.(userKey) ?? userKey;
+  const isMutating = userKey => mutations.has(sessionIdFor(userKey));
+  const pendingFor = userKey => pending.get(sessionIdFor(userKey));
+  const beginMutation = userKey => {
+    const id = sessionIdFor(userKey);
+    mutations.set(id, (mutations.get(id) ?? 0) + 1);
+  };
+  const endMutation = userKey => {
+    const id = sessionIdFor(userKey);
+    const n = mutations.get(id) - 1;
+    if (n) mutations.set(id, n); else mutations.delete(id);
+  };
+  const clearUser = userKey => { cache.delete(sessionIdFor(userKey)); };
   const trimCaches = () => {
     const users = new Set(cache.keys());
-    while (users.size > 100) { const oldest = users.values().next().value; clearUser(oldest); users.delete(oldest); }
+    while (users.size > 100) { const oldest = users.values().next().value; cache.delete(oldest); users.delete(oldest); }
     let images = [...cache.values()].reduce((total, bucket) => total + bucket.size, 0);
     for (const [userKey, bucket] of cache) {
       while (images > 100 && bucket.size) { bucket.delete(bucket.keys().next().value); images--; }
@@ -59,12 +70,16 @@ export async function createService(config, dependencies = {}) {
     if (!bindings.accounts.length) throw new PiuError('AUTH_REQUIRED', '请先私聊发送 #piu login 扫码，或 #piu login sid=会话值 绑定自己的账号。');
     return bindings;
   };
-  const expired = account => account.authExpired || Date.now() - account.savedAt > config.sessionMaxAgeMs;
+  const expired = account => {
+    const lastVerified = Math.max(account.savedAt ?? 0, account.lastKeepAliveAt ?? 0);
+    return account.authExpired || Date.now() - lastVerified > config.sessionMaxAgeMs;
+  };
   const requireActive = account => {
     if (expired(account)) throw new PiuError('AUTH_REQUIRED', '该档案所属账号的登录已失效，请重新扫码或导入该账号 Cookie；其他账号仍可使用。');
   };
   const reference = row => ({accountId: row.accountId, profileId: row.profileId});
-  const matchesReference = (row, saved) => row.accountId === saved?.accountId && row.profileId === saved?.profileId;
+  const matchesReference = (row, saved) => row.accountId === saved?.accountId &&
+    (row.profileId === saved?.profileId || (saved?.profileId === '1' && row.profileId.startsWith('single:')));
   const profileRows = bindings => {
     const rows = bindings.accounts.flatMap((account, index) => normalizeAccountProfiles(account.gameIds ?? []).map(profile => ({...profile,
       account: index + 1, accountId: account.id, profileId: String(profile.id ?? normalizeGameIdSelector(profile.playerName || `${profile.gameId}${profile.tag}`)),
@@ -126,9 +141,9 @@ export async function createService(config, dependencies = {}) {
     const rows = requireRows(bindings);
     return selector ? resolveProfileSelector(rows, selector) : rows.find(row => row.isDefault);
   };
-  const run = async (userKey, query, operation) => {
-    if (mutations.has(userKey)) throw new PiuError('BUSY', '账号正在绑定或解绑，请稍后再试。');
-    const current = pending.get(userKey);
+  const run = async (sessionId, query, operation) => {
+    if (mutations.has(sessionId)) throw new PiuError('BUSY', '账号正在绑定或解绑，请稍后再试。');
+    const current = pending.get(sessionId);
     if (current) {
       if (current.query === query) return current.task;
       throw new PiuError('BUSY', '账号正在读取其他 GAME ID，请等待当前操作完成后重试。');
@@ -140,31 +155,31 @@ export async function createService(config, dependencies = {}) {
       finally { fetching--; }
     })();
     const entry = {query, task};
-    pending.set(userKey, entry);
+    pending.set(sessionId, entry);
     try { return await task; }
-    finally { if (pending.get(userKey) === entry) pending.delete(userKey); }
+    finally { if (pending.get(sessionId) === entry) pending.delete(sessionId); }
   };
   let fetching = 0;
   const scoreImage = async (userKey, gameId, kind) => {
     const input = normalizeProfileInput(gameId);
     // Profile switching is account state: even cached images respect its lock.
-    if (mutations.has(userKey)) throw new PiuError('BUSY', '账号正在绑定或解绑，请稍后再试。');
+    if (isMutating(userKey)) throw new PiuError('BUSY', '账号正在绑定或解绑，请稍后再试。');
     const bindings = await loadBindings(userKey);
-    if (mutations.has(userKey)) throw new PiuError('BUSY', '账号正在绑定或解绑，请稍后再试。');
+    if (isMutating(userKey)) throw new PiuError('BUSY', '账号正在绑定或解绑，请稍后再试。');
     const row = selectProfile(bindings, input);
     const account = bindings.accounts.find(item => item.id === row.accountId);
     requireActive(account);
     const selector = normalizeGameIdSelector(row.playerName || `${row.gameId}${row.tag}`);
     const cacheKey = JSON.stringify([kind, row.accountId, row.profileId, selector]);
     const query = `image:${cacheKey}`;
-    const current = pending.get(userKey);
+    const current = pendingFor(userKey);
     if (current) {
       if (current.query === query) return current.task;
       throw new PiuError('BUSY', '账号正在读取其他成绩，请等待当前操作完成后重试。');
     }
-    const cached = cache.get(userKey)?.get(cacheKey);
+    const cached = cache.get(sessionIdFor(userKey))?.get(cacheKey);
     if (cached && Date.now() - cached.at < imageTtl) return cached.picture;
-    return run(userKey, query, async () => {
+    return run(sessionIdFor(userKey), query, async () => {
       const type = imageTypes[kind];
       let result;
       try { result = await type.fetch(browser, account.state, {gameId: selector}); }
@@ -176,24 +191,24 @@ export async function createService(config, dependencies = {}) {
       const picture = await type.render(profile, {loadImage: url => result.images.get(url) ?? null});
       account.state = result.state;
       await vault.save(userKey, bindings);
-      rememberImage(userKey, cacheKey, picture);
+      rememberImage(sessionIdFor(userKey), cacheKey, picture);
       return picture;
     });
   };
   const keepAliveAccount = async (sessionId, accountId) => {
     if (mutations.has(sessionId)) return { skipped: true, reason: 'busy' };
-    const bindings = await vault.loadById(sessionId);
-    if (!bindings?.accounts?.length) return { skipped: true, reason: 'no_accounts' };
-    const account = bindings.accounts.find(item => item.id === accountId);
-    if (!account) return { skipped: true, reason: 'account_not_found' };
-    if (account.authExpired) return { skipped: true, reason: 'auth_expired' };
-
-    const target = (account.gameIds ?? []).find(g => g.selected) || (account.gameIds ?? [])[0];
-    const selector = target ? (target.playerName || `${target.gameId}${target.tag}`) : '';
-    const cacheSelector = selector ? normalizeGameIdSelector(selector) : '';
     const query = `keepalive:${sessionId}:${accountId}`;
 
     return run(sessionId, query, async () => {
+      const bindings = await vault.loadById(sessionId);
+      if (!bindings?.accounts?.length) return { skipped: true, reason: 'no_accounts' };
+      const account = bindings.accounts.find(item => item.id === accountId);
+      if (!account) return { skipped: true, reason: 'account_not_found' };
+      if (account.authExpired) return { skipped: true, reason: 'auth_expired' };
+
+      const target = (account.gameIds ?? []).find(g => g.selected) || (account.gameIds ?? [])[0];
+      const selector = target ? (target.playerName || `${target.gameId}${target.tag}`) : '';
+      const cacheSelector = selector ? normalizeGameIdSelector(selector) : '';
       const type = imageTypes.b50;
       let result;
       try {
@@ -206,9 +221,9 @@ export async function createService(config, dependencies = {}) {
         throw error;
       }
       account.state = result.state;
-      account.profilesUpdatedAt = Date.now();
       account.lastKeepAliveAt = Date.now();
-      account.lastKeepAliveDate = shanghaiDate(new Date());
+      account.profilesUpdatedAt = account.lastKeepAliveAt;
+      account.lastKeepAliveDate = shanghaiDate(new Date(account.lastKeepAliveAt));
       account.authExpired = false;
       await vault.saveById(sessionId, bindings);
 
@@ -217,7 +232,7 @@ export async function createService(config, dependencies = {}) {
         const picture = await type.render(profile, { loadImage: url => result.images.get(url) ?? null });
         const finalSelector = cacheSelector || normalizeGameIdSelector(profile.playerName || '');
         const cacheKey = JSON.stringify(['b50', account.id, String(target?.id ?? finalSelector), finalSelector]);
-        rememberImage(bindings.userKey || sessionId, cacheKey, picture);
+        rememberImage(sessionId, cacheKey, picture);
       } catch {}
 
       return { success: true, accountId, selector };
@@ -230,7 +245,7 @@ export async function createService(config, dependencies = {}) {
     saveSession: async (userKey, state, profile) => {
       beginMutation(userKey);
       try {
-        await pending.get(userKey)?.task.catch(() => {});
+        await pendingFor(userKey)?.task.catch(() => {});
         await bindAccount(userKey, state, profile);
         const authorization = loginCallbacks.get(userKey);
         if (authorization && authorization.expiresAt > Date.now()) {
@@ -264,7 +279,7 @@ export async function createService(config, dependencies = {}) {
       return keepAliveManager.getStatus();
     },
     async login(userKey, {onBoundSession} = {}) {
-      if (pending.has(userKey) || mutations.has(userKey)) throw new PiuError('BUSY', '账号正在操作，请完成后再登录。');
+      if (pendingFor(userKey) || isMutating(userKey)) throw new PiuError('BUSY', '账号正在操作，请完成后再登录。');
       if (onBoundSession !== undefined && typeof onBoundSession !== 'function') throw new TypeError('onBoundSession must be a function');
       beginMutation(userKey);
       try {
@@ -279,7 +294,7 @@ export async function createService(config, dependencies = {}) {
       } finally { endMutation(userKey); }
     },
     async importCookies(userKey, input) {
-      if (pending.has(userKey) || mutations.has(userKey)) throw new PiuError('BUSY', '账号正在操作，请完成后再导入 Cookie。');
+      if (pendingFor(userKey) || isMutating(userKey)) throw new PiuError('BUSY', '账号正在操作，请完成后再导入 Cookie。');
       const state = parseCookieState(input);
       if (fetching >= config.maxFetches) throw new PiuError('BUSY', '当前查询人数较多，请稍后再试。');
       beginMutation(userKey);
@@ -325,18 +340,18 @@ export async function createService(config, dependencies = {}) {
       return scoreImage(userKey, gameId, 'data');
     },
     async gameIds(userKey) {
-      if (mutations.has(userKey)) throw new PiuError('BUSY', '账号正在绑定或解绑，请稍后再试。');
-      const current = pending.get(userKey);
+      if (isMutating(userKey)) throw new PiuError('BUSY', '账号正在绑定或解绑，请稍后再试。');
+      const current = pendingFor(userKey);
       if (current) {
         if (current.query === 'ids') return structuredClone(await current.task);
         throw new PiuError('BUSY', '账号正在读取其他 GAME ID，请等待当前操作完成后重试。');
       }
       const bindings = await loadBindings(userKey);
-      if (mutations.has(userKey)) throw new PiuError('BUSY', '账号正在绑定或解绑，请稍后再试。');
+      if (isMutating(userKey)) throw new PiuError('BUSY', '账号正在绑定或解绑，请稍后再试。');
       return structuredClone(requireRows(bindings));
     },
     async setDefault(userKey, input) {
-      if (pending.has(userKey) || mutations.has(userKey)) throw new PiuError('BUSY', '账号正在操作，请完成后再切换默认档案。');
+      if (pendingFor(userKey) || isMutating(userKey)) throw new PiuError('BUSY', '账号正在操作，请完成后再切换默认档案。');
       const selector = normalizeProfileInput(input);
       if (!selector) throw new PiuError('GAME_ID_FORMAT', '请使用 #piu default 序号，序号可在 #piu list 中查看。');
       beginMutation(userKey);
@@ -350,7 +365,7 @@ export async function createService(config, dependencies = {}) {
       } finally { endMutation(userKey); }
     },
     async refresh(userKey) {
-      return run(userKey, 'ids', async () => {
+      return run(sessionIdFor(userKey), 'ids', async () => {
         const bindings = await loadBindings(userKey);
         const rows = await refreshAccounts(userKey, bindings);
         clearUser(userKey);
@@ -365,7 +380,7 @@ export async function createService(config, dependencies = {}) {
         // A ticket reservation already in flight may install its callback while revoke waits.
         loginCallbacks.delete(userKey);
         await imports.get(userKey)?.catch(() => {});
-        await pending.get(userKey)?.task.catch(() => {});
+        await pendingFor(userKey)?.task.catch(() => {});
         clearUser(userKey);
         await vault.delete(userKey);
       } finally { endMutation(userKey); }

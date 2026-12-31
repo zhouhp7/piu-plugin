@@ -1,5 +1,5 @@
 import { PUMBILITY_URL, RECENT_URL, PLAY_DATA_URL, TITLE_URL, PIU_ORIGIN } from './browser.js';
-import { parsePumbility, parseRecent, parseGameIds, resolveGameId } from './parser.js';
+import { parsePumbility, parseRecent, parseGameIds, resolveGameId, singleProfileIds } from './parser.js';
 import { PiuError } from './errors.js';
 import { getJacketCache } from './jacket-cache.js';
 import { parsePlayData } from './play-data.js';
@@ -80,19 +80,7 @@ export async function readAccount(page, {paginate = false} = {}) {
       }
     } catch {}
   }
-  if (!gameIds.length && profile.playerName && profile.playerName !== 'PIU Player') {
-    const match = /^([^#]+?)\s*#\s*(\d{4})$/.exec(profile.playerName);
-    if (match) {
-      gameIds = [{
-        id: '1',
-        uid: 'uid1',
-        playerName: profile.playerName,
-        gameId: match[1].trim(),
-        tag: `#${match[2]}`,
-        selected: true
-      }];
-    }
-  }
+  if (!gameIds.length) gameIds = singleProfileIds(profile.playerName);
   if (!gameIds.length) throw new PiuError('PAGE_CHANGED', '未能识别账号的档案列表，未保存此次绑定。');
   return {...profile, gameIds};
 }
@@ -135,19 +123,7 @@ async function withAccount(browserManager, state, action) {
         await readProfile(page);
       } catch {}
     }
-    if (!gameIds.length && initialProfile.playerName && initialProfile.playerName !== 'PIU Player') {
-      const match = /^([^#]+?)\s*#\s*(\d{4})$/.exec(initialProfile.playerName);
-      if (match) {
-        gameIds = [{
-          id: '1',
-          uid: 'uid1',
-          playerName: initialProfile.playerName,
-          gameId: match[1].trim(),
-          tag: `#${match[2]}`,
-          selected: true
-        }];
-      }
-    }
+    if (!gameIds.length) gameIds = singleProfileIds(initialProfile.playerName);
     const selected = gameIds.filter(item => item.selected);
     if (gameIds.length && selected.length !== 1) {
       throw new PiuError('PAGE_CHANGED', '无法唯一确认当前 Game ID，已停止切换以保护原始选择。');
@@ -174,7 +150,8 @@ export async function fetchGameIds(browserManager, state) {
     const summaries = [];
     for (const item of gameIds) {
       const current = parseGameIds(await page.content()).find(card => card.selected);
-      const profile = current?.id === item.id ? (item.selected ? initialProfile : await readProfile(page)) : await selectGameId(item);
+      const alreadySelected = item.id.startsWith('single:') || current?.id === item.id;
+      const profile = alreadySelected ? (item.selected ? initialProfile : await readProfile(page)) : await selectGameId(item);
       summaries.push({...item, pumbility: profile.pumbility, recordCount: profile.records.length});
     }
     return {gameIds: summaries};

@@ -1,3 +1,4 @@
+import {rankingScope} from './ranking-limit.js';
 import {PiuError} from './errors.js';
 import {normalizeGameIdSelector} from './parser.js';
 
@@ -71,8 +72,7 @@ function followedRanks(snapshot, follows) {
 export function buildRankComparison(current, previous, follows) {
   const currentRows = followedRanks(current, follows);
   const previousRows = previous ? followedRanks(previous, follows) : new Map();
-  const limit = current?.count ?? current?.entries?.length ?? 10000;
-  return {current, previous, rankBasis: 'followed', scopeLabel: `关注用户 · 全球前 ${limit}`,
+  return {current, previous, rankBasis: 'followed', scopeLabel: `关注用户 · ${rankingScope(current)}`,
     rows: follows.map(follow => ({...follow, current: currentRows.get(follow.playerKey) ?? null,
       previous: previousRows.get(follow.playerKey) ?? null,
       status: currentRows.has(follow.playerKey) && !previousRows.has(follow.playerKey) ? 'NEW' : 'IN'}))};

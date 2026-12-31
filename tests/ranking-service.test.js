@@ -348,3 +348,19 @@ test('follow names share strict ASCII naming and case-insensitive complete ident
  const duplicate=[entries[0],{...entries[0],gameId:'alpha',playerKey:'game:alpha#1111'}];
  assert.throws(()=>resolveFollowBatch(duplicate,parseFollowBatch('ALPHA#1111')),{code:'RANK_ID'});
 });
+
+test('an earlier short snapshot does not block the full board catchup or replace history',async t=>{
+ const board=Array.from({length:10000},(_,i)=>({
+  playerKey:`game:P${i}#0001`,gameId:`P${i}`,tag:'#0001',worldRank:i+1,score:20000-i,
+ }));
+ const f=fixture(t,{time:'2026-11-03T02:00:00+08:00',read:async()=>({entries:board,audit:{count:10000}})});
+ snapshot(f.store,'20261102',board.slice(0,1000));
+ snapshot(f.store,'20261103',board.slice(0,1000));
+ f.store.minEntries=10000;
+ assert.equal((await f.service.runDue()).count,10000);
+ assert.equal(f.store.getSnapshot('20261103').count,10000);
+ assert.equal(f.store.getSnapshot('20261102').count,1000);
+ assert.equal(f.store.listSnapshots().length,3);
+ assert.equal((await f.service.runDue()).count,10000);
+ assert.equal(f.calls(),1);
+});

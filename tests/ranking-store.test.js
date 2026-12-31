@@ -37,16 +37,20 @@ test('complete snapshots persist to real SQLite and retain source metadata', t =
   assert.equal(store.getSnapshot('20261102'), null);
 });
 
-test('official store requires all 1000 distinct rows and permits repeated four-digit tags', t => {
+test('official store requires all 10000 distinct rows and permits repeated four-digit tags', t => {
   const store = new RankingStore({filename: ':memory:'});
   t.after(() => store.close());
   assert.throws(() => store.saveSnapshot(snapshot()), {code: 'RANK_SNAPSHOT'});
-  const thousand = Array.from({length: 1000}, (_, index) => ({
+  const board = Array.from({length: 10000}, (_, index) => ({
     playerKey: `source:${index}`, sourceId: String(index), gameId: `PLAYER${index}`, tag: '#1477',
     worldRank: index + 1, score: 20000 - index, country: null, lastPlayedAt: null,
   }));
-  assert.equal(store.saveSnapshot(snapshot({entries: thousand})).count, 1000);
-  assert.equal(store.getSnapshot('20261103').entries.filter(row => row.tag === '#1477').length, 1000);
+  for (const size of [1000, 9999]) {
+    assert.throws(() => store.saveSnapshot(snapshot({entries: board.slice(0, size)})), {code:'RANK_SNAPSHOT'});
+  }
+  assert.equal(store.listSnapshots().length, 0);
+  assert.equal(store.saveSnapshot(snapshot({entries: board})).count, 10000);
+  assert.equal(store.getSnapshot('20261103').entries.filter(row => row.tag === '#1477').length, 10000);
 });
 
 test('ties and competition-rank gaps are legal while malformed ranking order is rejected', t => {
