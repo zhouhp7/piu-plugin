@@ -102,7 +102,7 @@ async function main() {
       if (command === 'rank-preview') await save(args[2] || 'rank-current.jpg', await ranking.preview(args[0] || 'local', args[1]));
       if (command === 'rank-daemon') {
         ranking.start({keepAlive: true});
-        console.log(`排行榜采集器已启动；每天 GMT+8 01:00 采集，失败后当天每 30 分钟补采至成功。下一次计划：${ranking.status().nextCaptureAt}。Ctrl+C 停止。`);
+        console.log(`排行榜采集器已启动；每天 GMT+8 01:00 采集全球前 10000 名，失败后当天每 30 分钟补采至成功。下一次计划：${ranking.status().nextCaptureAt}。Ctrl+C 停止。`);
         await new Promise(resolve => {process.once('SIGINT', resolve); process.once('SIGTERM', resolve);});
       }
     } finally { await ranking.close(); }
@@ -163,7 +163,7 @@ async function main() {
     '  node bin/piu.js rank owner [YYYYMMDD YYYYMMDD] [out.jpg]',
     '  node bin/piu.js rank-preview owner [YYYYMMDD] [out.jpg]',
     '  未指定 B50 / recent / data 档案时生成本地保存的默认档案；list 仅读本地缓存，refresh 才刷新。',
-    '  档案名称仅限 1–12 位英文字母或数字，不含空格，大小写不敏感。',
+    '  档案名称仅限 1–20 位英文字母或数字，不含空格，大小写不敏感。',
   ].join('\n'));
 }
 main().catch(error => {

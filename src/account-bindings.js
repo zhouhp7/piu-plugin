@@ -18,8 +18,12 @@ export function normalizeAccountProfiles(profiles) {
 export function sameAccount(account, state, gameIds) {
   const sessions = cookies => (cookies ?? []).filter(cookie => ['sid', 'PHPSESSID'].includes(cookie.name) && cookie.value);
   if (sessions(account.state?.cookies).some(old => sessions(state.cookies).some(cookie => cookie.name === old.name && cookie.value === old.value))) return true;
+  // Older single-profile fallbacks used '1' for every account. Require a name or session
+  // match when either side could be one of those records.
+  const sameId = (old, profile) => old.id && old.id === profile.id &&
+    !(old.id === '1' && (account.gameIds.length === 1 || gameIds.length === 1));
   return (account.gameIds ?? []).some(old => gameIds.some(profile =>
-    (old.id && profile.id && old.id === profile.id) || name(old) === name(profile)));
+    sameId(old, profile) || name(old) === name(profile)));
 }
 
 /** Keep insertion order when refreshing a login, including after a profile rename. */

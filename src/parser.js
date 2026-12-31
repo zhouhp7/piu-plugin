@@ -27,6 +27,16 @@ export function normalizeGameIdSelector(value = '') {
   return `${normalizeGameIdName(match[1])}#${match[2]}`;
 }
 
+/** A single profile without an official switch ID must never impersonate another card. */
+export function singleProfileIds(value) {
+  let playerName;
+  try { playerName = normalizeGameIdSelector(value); }
+  catch { return []; }
+  if (!playerName) return [];
+  const [gameId, digits] = playerName.split('#');
+  return [{id: `single:${playerName}`, uid: 'uid1', playerName, gameId, tag: `#${digits}`, selected: true}];
+}
+
 /** Existing account profiles. This deliberately ignores the separate Game ID rename form. */
 export function parseGameIds(html) {
   const $ = load(html);
@@ -50,18 +60,7 @@ export function parseGameIds(html) {
       selected: input.is('[checked]') || playerName === currentName});
   });
   if (!gameIds.length) {
-    const rawSingle = currentName || clean($('.subProfile_wrap .profile_name .t2, .profile_name .t2').first().text()).replace(/\s*#\s*/, '#');
-    const singleMatch = /^([^#]+?)\s*#\s*(\d{4})$/.exec(rawSingle);
-    if (singleMatch) {
-      gameIds.push({
-        id: '1',
-        uid: 'uid1',
-        playerName: `${singleMatch[1].trim()}#${singleMatch[2]}`,
-        gameId: singleMatch[1].trim(),
-        tag: `#${singleMatch[2]}`,
-        selected: true
-      });
-    }
+    return singleProfileIds(currentName || $('.subProfile_wrap .profile_name .t2, .profile_name .t2').first().text());
   }
   return gameIds;
 }

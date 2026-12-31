@@ -1,5 +1,6 @@
 import path from 'node:path';
 import {RankingStore} from './ranking-store.js';
+import {RANK_SIZE} from './ranking-limit.js';
 import {RankingReader, rankingSessionState} from './ranking-client.js';
 import {Vault} from './vault.js';
 import {PiuError} from './errors.js';
@@ -82,7 +83,7 @@ export function createRankingService(config, dependencies = {}) {
     const date = shanghaiDate(now());
     if (now().getTime() < new Date(zoned01(date)).getTime()) return null;
     const existing = store.getSnapshot(date);
-    if (existing && existing.kind !== 'manual') return existing;
+    if (existing && existing.kind !== 'manual' && existing.count >= (store.minEntries ?? RANK_SIZE)) return existing;
     return capture({kind, date});
   }
   function schedule({keepAlive = false, retryDate} = {}) {

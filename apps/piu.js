@@ -159,7 +159,7 @@ export class PiuBest50 extends plugin {
     if (!this.e.isMaster) return this.reply('只有机器人主人可以授权每日排行榜采集会话。', false);
     if (this.e.isGroup || this.e.group_id) return this.reply('请机器人主人私聊发送 #piu ranklogin，授权每日排行榜采集会话。Cookie 请勿发到群聊。', false);
     const input = message(this.e).replace(/^#?piu\s*ranklogin\b/i, '').trim();
-    if (/^(?:help|cookie)$/i.test(input)) return this.reply('先在自己的浏览器登录 https://www.piugame.com，在开发者工具 Application → Cookies 中复制 sid 的 Value，然后主人私聊发送：\n#piu ranklogin sid=复制的值\n也可粘贴官网请求的完整 Cookie 值或 PIU Cookie JSON 文本。验证完整前 1000 名后，加密保存排行榜专用会话，并按配置保活。无需反向代理，不会修改个人账号绑定。Cookie 相当于登录凭证，请只发送给可信机器人。\n不带参数的 #piu ranklogin 仍使用扫码登录。', false);
+    if (/^(?:help|cookie)$/i.test(input)) return this.reply('先在自己的浏览器登录 https://www.piugame.com，在开发者工具 Application → Cookies 中复制 sid 的 Value，然后主人私聊发送：\n#piu ranklogin sid=复制的值\n也可粘贴官网请求的完整 Cookie 值或 PIU Cookie JSON 文本。验证完整前 10000 名后，加密保存排行榜专用会话，并按配置保活。无需反向代理，不会修改个人账号绑定。Cookie 相当于登录凭证，请只发送给可信机器人。\n不带参数的 #piu ranklogin 仍使用扫码登录。', false);
     try {
       const ranking = await rankingService();
       if (input) {
@@ -169,7 +169,7 @@ export class PiuBest50 extends plugin {
       const ticket = await (await service()).login(identity(this.e), {onBoundSession: state => ranking.setSession(state)});
       const picture = await renderLoginQr(ticket.url);
       const minutes = Math.ceil((ticket.expiresAt - Date.now()) / 60000);
-      await this.reply(`此登录用于机器人每日排行榜采集。完成登录并点击“完成并绑定”后，服务器会加密保存专用会话，并按配置保活，用于 GMT+8 每天 01:00 抓取全球前 1000 名；账号密码不会保存。\n请扫码或打开链接，有效期约 ${minutes} 分钟，二维码请勿转发。\n也可在自己设备登录后，私聊 #piu ranklogin sid=你的会话值 直接导入，无需反向代理；#piu ranklogin help 查看方法。`, false);
+      await this.reply(`此登录用于机器人每日排行榜采集。完成登录并点击“完成并绑定”后，服务器会加密保存专用会话，并按配置保活，用于 GMT+8 每天 01:00 抓取全球前 10000 名；账号密码不会保存。\n请扫码或打开链接，有效期约 ${minutes} 分钟，二维码请勿转发。\n也可在自己设备登录后，私聊 #piu ranklogin sid=你的会话值 直接导入，无需反向代理；#piu ranklogin help 查看方法。`, false);
       return this.reply([image(picture), ticket.url], false);
     } catch (error) { return this.reply(publicError(error), false); }
   }

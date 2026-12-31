@@ -18,7 +18,7 @@ function harness() {
     async unfollow(...args) {calls.push(['unfollow', ...args]); return {removed: people, follows: []};},
     async listFollows(...args) {calls.push(['listFollows', ...args]); return people;},
     async setSession(state) {calls.push(['setSession', state]);},
-    async importCookies(input) {calls.push(['rankImportCookies', input]); return {count:1000};},
+    async importCookies(input) {calls.push(['rankImportCookies', input]); return {count:10000};},
   };
   const best50 = {
     async login(...args) {calls.push(['login', ...args]); return {url: 'https://bot.example/login/token', expiresAt: Date.now() + 300_000};},
@@ -299,6 +299,7 @@ test('help covers every bot command, permissions, schedule and mandatory full id
   assert.match(help, /按配置保活/);
   assert.match(help, /普通个人登录不会授权全局排行榜采集/);
   assert.match(help, /机器人在线且排行榜专用会话有效时/);
+  assert.match(help, /全球前 10000 名/);
   assert.match(help, /list 序号、唯一名称、唯一 #四位标签或完整 名称#四位标签/);
   assert.match(help, /follow \/ unfollow 仍须使用完整的 名称#四位标签/);
   assert.match(help, /#piu default 5.*#piu list 5/);
@@ -354,7 +355,7 @@ test('ranklogin accepts Cookie headers and multiline JSON without creating perso
     app.e.msg=`#piu ranklogin ${input}`;
     assert.ok(rule.test(app.e.msg));await app.rankLogin();
     assert.equal(calls.filter(row=>row[0]==='rankImportCookies').at(-1)[1],input);
-    assert.match(app.sent.at(-1),/前 1000 名/);
+    assert.match(app.sent.at(-1),/前 10000 名/);
     assert.ok(!app.sent.at(-1).includes('private-test-value'));
   }
   assert.equal(calls.some(row=>['login','createService','setSession'].includes(row[0])),false);

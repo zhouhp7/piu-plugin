@@ -1,3 +1,4 @@
+import {RANK_SIZE} from './ranking-limit.js';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdirSync} from 'node:fs';
 import path from 'node:path';
@@ -71,8 +72,9 @@ function normalizeSnapshot(input, minEntries) {
   } else if (scheduledAt !== zoned01(date) || new Date(capturedAt) < new Date(scheduledAt)) {
     throw invalid('定时快照必须指向当日 GMT+8 的 1:00，且不能提前抓取。');
   }
-  if (!Array.isArray(input.entries) || input.entries.length < minEntries || input.entries.length > 10000) {
-    throw invalid(`排行榜必须包含 ${minEntries} 至 10000 条记录；不完整的抓取不会入库。`);
+  if (!Array.isArray(input.entries) || input.entries.length < minEntries || input.entries.length > RANK_SIZE) {
+    const expected = minEntries === RANK_SIZE ? RANK_SIZE : `${minEntries} 至 ${RANK_SIZE}`;
+    throw invalid(`排行榜必须包含 ${expected} 条记录；不完整的抓取不会入库。`);
   }
   const keys = new Set();
   let previousRank = 0;
@@ -80,8 +82,9 @@ function normalizeSnapshot(input, minEntries) {
     const result = identity(entry);
     if (keys.has(result.playerKey)) throw invalid('排行榜出现重复档案标识，未保存快照。');
     keys.add(result.playerKey);
-    if (!Number.isInteger(entry.worldRank) || entry.worldRank < 1 || entry.worldRank < previousRank) {
-      throw invalid('世界排名必须为按顺序排列的正整数，未保存快照。');
+    if (!Number.isInteger(entry.worldRank) || entry.worldRank < 1 || entry.worldRank > RANK_SIZE || entry.worldRank < previousRank ||
+        (minEntries === RANK_SIZE && !previousRank && entry.worldRank !== 1)) {
+      throw invalid('世界排名超出范围或顺序异常，未保存快照。');
     }
     previousRank = entry.worldRank;
     if (typeof entry.score !== 'number' || !Number.isFinite(entry.score) || entry.score < 0) throw invalid('排行榜 PUMBILITY 分数无效。');
@@ -108,9 +111,9 @@ function metadata(row) {
 
 /** Immutable complete leaderboard captures and per-bot-user follow lists. */
 export class RankingStore {
-  constructor({filename, minEntries = 1000} = {}) {
+  constructor({filename, minEntries = RANK_SIZE} = {}) {
     if (typeof filename !== 'string' || !filename) throw new TypeError('RankingStore requires filename.');
-    if (!Number.isInteger(minEntries) || minEntries < 1 || minEntries > 10000) throw new TypeError('minEntries must be between 1 and 10000.');
+    if (!Number.isInteger(minEntries) || minEntries < 1 || minEntries > RANK_SIZE) throw new TypeError(`minEntries must be between 1 and ${RANK_SIZE}.`);
     if (filename !== ':memory:') mkdirSync(path.dirname(path.resolve(filename)), {recursive: true});
     this.minEntries = minEntries;
     this.db = new DatabaseSync(filename);
@@ -227,10 +230,11 @@ export class RankingStore {
 
   getSnapshot(date) {
     parseDate(date);
+    // Prefer a complete capture over a smaller pre-upgrade snapshot of the same day.
     // Select the earliest real capture of the 01:00 slot. Manual captures are
     // explicit fallbacks only for that same date, and retain their actual time.
     const scheduled = this.db.prepare(`SELECT * FROM ranking_snapshots WHERE date = ? AND kind IN ('scheduled','catchup')
-      ORDER BY captured_at ASC, CASE kind WHEN 'scheduled' THEN 0 ELSE 1 END ASC, id ASC LIMIT 1`).get(date);
+      ORDER BY (entry_count >= ?) DESC, captured_at ASC, CASE kind WHEN 'scheduled' THEN 0 ELSE 1 END ASC, id ASC LIMIT 1`).get(date, this.minEntries);
     const row = scheduled ?? this.db.prepare(`SELECT * FROM ranking_snapshots WHERE date = ? AND kind = 'manual'
       ORDER BY captured_at DESC,id DESC LIMIT 1`).get(date);
     return this.#snapshot(row);

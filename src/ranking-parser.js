@@ -64,9 +64,9 @@ function nextPage($, page) {
   $('.board_paging a, .board_paging button').each((_, element) => {
     const node = $(element);
     const isNext = node.attr('rel') === 'next' || node.hasClass('next') || node.find('.next').length > 0;
-    if (!isNext) return;
     const candidate = /(?:[?&]|\b)page=(\d+)/i.exec(`${node.attr('href') ?? ''} ${node.attr('onclick') ?? ''}`)?.[1];
-    if (candidate && Number(candidate) > page && Number(candidate) <= 10000) result = Number(candidate);
+    // Some pagers use “next” for a whole group. Read the adjacent page first.
+    if (Number(candidate) === page + 1 || (isNext && Number(candidate) > page + 1)) result = page + 1;
   });
   return result;
 }
