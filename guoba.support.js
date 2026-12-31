@@ -159,7 +159,7 @@ export function supportGuoba() {
         {
           field: 'rankEnabled',
           label: '启用排行榜采集守护',
-          bottomHelpMessage: '每日 GMT+8 01:00 自动抓取并保存全球前 1000 名完整快照',
+          bottomHelpMessage: '每日 GMT+8 01:00 保存全球排行榜快照，失败后当天每 30 分钟补采至成功',
           component: 'Switch',
         },
         {
@@ -177,7 +177,7 @@ export function supportGuoba() {
         {
           field: 'captureRetries',
           label: '抓取失败重试次数',
-          bottomHelpMessage: '抓取失败后的自动重试次数（0 - 5 次，默认 2 次）',
+          bottomHelpMessage: '单轮抓取失败后的重试次数（0 - 5 次，默认 2 次），不影响当天每 30 分钟补采',
           component: 'InputNumber',
           required: true,
           componentProps: {

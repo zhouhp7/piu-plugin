@@ -15,12 +15,18 @@ export function isOfficialUrl(value) {
 }
 
 export class BrowserManager {
-  constructor(config = {}) { this.config = config; this.pending = null; }
+  constructor(config = {}) { this.config = config; this.pending = null; this.closing = null; }
   async browser() {
+    if (this.closing) await this.closing;
     if (!this.pending) {
       const launchOptions = { headless: this.config.headless ?? true, channel: this.config.channel, executablePath: this.config.executablePath };
       if (this.config.proxy) launchOptions.proxy = { server: this.config.proxy };
-      this.pending = chromium.launch(launchOptions).catch(error => { this.pending = null; throw error; });
+      const pending = chromium.launch(launchOptions).then(browser => {
+        browser.once('disconnected', () => { if (this.pending === pending) this.pending = null; });
+        if (!browser.isConnected()) throw new Error('Browser disconnected during startup');
+        return browser;
+      }).catch(error => { if (this.pending === pending) this.pending = null; throw error; });
+      this.pending = pending;
     }
     return this.pending;
   }
@@ -75,6 +81,14 @@ export class BrowserManager {
     }
   }
   async close() {
-    if (this.pending) { const browser = await this.pending.catch(() => null); this.pending = null; await browser?.close(); }
+    if (!this.closing) {
+      const pending = this.pending;
+      if (!pending) return;
+      this.pending = null;
+      this.closing = (async () => { const browser = await pending.catch(() => null); await browser?.close(); })();
+    }
+    const closing = this.closing;
+    try { await closing; }
+    finally { if (this.closing === closing) this.closing = null; }
   }
 }

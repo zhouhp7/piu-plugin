@@ -37,7 +37,9 @@ test('Play Data retains all Grade and Plate counts, totals and profile without s
 });
 test('Play Data canonicalizes valid profile names and rejects forbidden name characters',()=>{
   assert.equal(parsePlayData(dataPage({name:' \talPha \n # 1001 '})).playerName,'ALPHA#1001');
-  for(const name of ['A B#1001','A\tB#1001','A\nB#1001','ABCDEFGHIJKLM#1001','ALPHA_#1001','名字#1001','ＡLPHA#1001']){
+  const maxName='A'.repeat(20)+'#1001';
+  assert.equal(parsePlayData(dataPage({name:maxName})).playerName,maxName);
+  for(const name of ['A B#1001','A\tB#1001','A\nB#1001','A'.repeat(21)+'#1001','ALPHA_#1001','名字#1001','ＡLPHA#1001']){
     assert.throws(()=>parsePlayData(dataPage({name})),{code:'GAME_ID_FORMAT'});
   }
 });
