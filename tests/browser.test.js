@@ -33,11 +33,13 @@ test('concurrent callers share one launch and recover after a browser disconnect
   const launchWait = deferred();
   const first = fakeBrowser(), second = fakeBrowser();
   let launches = 0;
-  t.mock.method(chromium, 'launch', async () => {
+  const proxy = 'http://127.0.0.1:7890';
+  t.mock.method(chromium, 'launch', async options => {
+    assert.deepEqual(options.proxy, {server: proxy});
     launches++;
     return launches === 1 ? launchWait.promise : second;
   });
-  const manager = new BrowserManager();
+  const manager = new BrowserManager({proxy});
   const initial = [manager.context(), manager.context()];
   assert.equal(launches, 1);
   launchWait.resolve(first);

@@ -53,7 +53,7 @@ test('pure names match the entire normalized name and reject all case-insensitiv
   for(const value of ['Alice','ALICE','alice']) {
     assert.throws(()=>resolveProfileSelector(duplicates,value),expectCode('GAME_ID_AMBIGUOUS'));
   }
-  for(const value of ['NAME WITH SPACE','Cafe\u0301','名字','ALPHA_BETA','ALPHA-BETA','A'.repeat(13),'NAME WITH SPACE#1234','A'.repeat(13)+'#1234']) {
+  for(const value of ['NAME WITH SPACE','Cafe\u0301','名字','ALPHA_BETA','ALPHA-BETA','A'.repeat(21),'NAME WITH SPACE#1234','A'.repeat(21)+'#1234']) {
     assert.throws(()=>resolveProfileSelector(rows,value),expectCode('GAME_ID_FORMAT'));
   }
   const limit={playerName:'A1B2C3D4E5F6#0101'};

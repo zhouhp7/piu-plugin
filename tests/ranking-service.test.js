@@ -342,7 +342,7 @@ test('follow names share strict ASCII naming and case-insensitive complete ident
  assert.deepEqual(parseFullPlayer('aBc123#0101'),{gameId:'ABC123',tag:'#0101'});
  assert.equal(canonicalPlayer({gameId:'alpha',tag:'#1111'}),'ALPHA#1111');
  assert.equal(resolveFollowBatch(entries,parseFollowBatch('alpha#1111 ALPHA#1111')).length,1);
- for(const input of ['NAME WITH SPACE#1111','A_B#1111','A-B#1111','名字#1111','A'.repeat(13)+'#1111','é#1111']){
+ for(const input of ['NAME WITH SPACE#1111','A_B#1111','A-B#1111','名字#1111','A'.repeat(21)+'#1111','é#1111']){
   assert.throws(()=>parseFullPlayer(input),{code:'RANK_ID'});
  }
  const duplicate=[entries[0],{...entries[0],gameId:'alpha',playerKey:'game:alpha#1111'}];

@@ -58,10 +58,12 @@ test('explicit next-page controls are parsed without treating the last-page link
   assert.equal(parseRankingPage(html, {page: 3}).nextPage, null);
 });
 
-test('leaderboard names are ASCII alphanumeric, bounded to twelve characters and canonical uppercase',()=>{
-  const result=parseRankingPage(wrap(row({name:'aBc123',rank:1})+row({name:'A1B2C3D4E5F6',rank:2})));
+test('leaderboard names are ASCII alphanumeric, bounded to twenty characters and canonical uppercase',()=>{
+  const result=parseRankingPage(wrap(row({name:'aBc123',rank:1})+row({name:'TACHAAAANNNNNN',rank:2})+row({name:'',tag:'#',rank:3,time:'(GMT+9)'})));
+  assert.equal(result.entries.length,2);
   assert.equal(result.entries[0].gameId,'ABC123');assert.equal(result.entries[0].playerKey,'game:ABC123#1001');
-  for(const name of ['', 'A'.repeat(13), 'NAME WITH SPACE', 'A_B', 'A-B', 'Café', '名字', 'ALPHA\tBETA']) {
+  assert.equal(result.entries[1].gameId,'TACHAAAANNNNNN');
+  for(const name of ['', 'A'.repeat(21), 'NAME WITH SPACE', 'A_B', 'A-B', 'Café', '名字', 'ALPHA\tBETA']) {
     assert.throws(()=>parseRankingPage(wrap(row({name}))),{code:'RANKING_PAGE_CHANGED'});
   }
   assert.throws(()=>parseRankingPage(wrap(row({name:'alpha',rank:1})+row({name:'ALPHA',rank:2}))),{code:'RANKING_PAGE_CHANGED'});

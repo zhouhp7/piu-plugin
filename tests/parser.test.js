@@ -55,7 +55,9 @@ test('Pumbility profile headers use canonical ASCII identities while song titles
   assert.equal(parsePumbility(fixture).playerName,null,'offline breakdowns without a header have no invented identity');
   const song='歌名 / More Than Twelve Letters - Full Song';
   assert.equal(parsePumbility(withProfile('a#0001').replace('Caprice of DJ Otada - Banya Production',`${song} - Any Artist`)).records[0].title,song);
-  for(const name of ['A B#1001','A\nB#1001','ALPHA_#1001','ABCDEFGHIJKLM#1001','名字#1001','ＡLPHA#1001','ALPHA#１２３４']){
+  const maxName='A'.repeat(20)+'#1001';
+  assert.equal(parsePumbility(withProfile(maxName)).playerName,maxName);
+  for(const name of ['A B#1001','A\nB#1001','ALPHA_#1001','A'.repeat(21)+'#1001','名字#1001','ＡLPHA#1001','ALPHA#１２３４']){
     assert.throws(()=>parsePumbility(withProfile(name)),{code:'GAME_ID_FORMAT'});
   }
 });

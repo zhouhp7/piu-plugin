@@ -39,16 +39,16 @@ test('official card switching resolves canonical full identifiers and rejects ma
  }
 });
 
-test('profile names accept only 1–12 ASCII letters and digits and canonicalize case',()=>{
- for(const [value,expected] of [['a','A'],['0','0'],['abc123XYZ789','ABC123XYZ789'],[' \tZaNtInG\n ','ZANTING']]){
+test('profile names accept only 1–20 ASCII letters and digits and canonicalize case',()=>{
+ for(const [value,expected] of [['a','A'],['0','0'],['abc123XYZ789','ABC123XYZ789'],['TACHAAAANNNNNN','TACHAAAANNNNNN'],[' \tZaNtInG\n ','ZANTING']]){
   assert.equal(normalizeGameIdName(value),expected);
  }
- for(const name of ['', ' ', 'ABCDEFGHIJKLM', 'A B', 'A\tB', 'A\nB', 'A\u00a0B', 'A\u200bB',
+ for(const name of ['', ' ', 'A'.repeat(21), 'A B', 'A\tB', 'A\nB', 'A\u00a0B', 'A\u200bB',
   'ALPHA_', 'ALPHA-BETA', '名字', 'Café', 'ＡLPHA', 'ALPHA😀', null, undefined, 123]) {
   assert.throws(()=>normalizeGameIdName(name),{code:'GAME_ID_FORMAT'});
  }
  assert.equal(normalizeGameIdSelector(' \tzanting \n # \t9403  '),'ZANTING#9403');
- for(const value of ['ALPHA#１２３４','ALPHA#١٢٣٤','ALPHA#12 34','A B#1001','A\nB#1001','ABCDEFGHIJKLM#1001']){
+ for(const value of ['ALPHA#１２３４','ALPHA#١٢٣٤','ALPHA#12 34','A B#1001','A\nB#1001','A'.repeat(21)+'#1001']){
   assert.throws(()=>normalizeGameIdSelector(value),{code:'GAME_ID_FORMAT'});
  }
 });
@@ -56,7 +56,7 @@ test('rename inputs, malformed IDs and repeated cards cannot become switch targe
  assert.equal(parseGameIds('<form><input name="sub_profile" value="111"></form>').length,0);
  assert.equal(parseGameIds(html.replace('value="222"','value="../../admin"')).length,2);
  assert.equal(parseGameIds(html.replace('value="333"','value="222"')).length,2);
- for(const name of ['A B','A\tB','A\nB','ABCDEFGHIJKLM','BETA_','名字','Café','ＡLPHA']) {
+ for(const name of ['A B','A\tB','A\nB','A'.repeat(21),'BETA_','名字','Café','ＡLPHA']) {
   assert.equal(parseGameIds(html.replaceAll('BETA #2002',`${name} #2002`)).length,2);
  }
  const mixed=parseGameIds(html.replaceAll('ALPHA','aLpHa').replace('value="111" checked','value="111"'));

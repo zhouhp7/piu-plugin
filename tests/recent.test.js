@@ -46,7 +46,9 @@ test('recent profile names are canonical ASCII while song titles retain spaces a
   const title='中文歌名 / An Unrestricted Song Title';
   const profile=parseRecent(document(row({title}),' \talPha\n # 1001 '));
   assert.equal(profile.playerName,'ALPHA#1001');assert.equal(profile.records[0].title,title);
-  for(const name of ['A B#1001','A\tB#1001','A\nB#1001','ABCDEFGHIJKLM#1001','ALPHA_#1001','名字#1001','ＡLPHA#1001']){
+  const maxName='A'.repeat(20)+'#1001';
+  assert.equal(parseRecent(document(row(),maxName)).playerName,maxName);
+  for(const name of ['A B#1001','A\tB#1001','A\nB#1001','A'.repeat(21)+'#1001','ALPHA_#1001','名字#1001','ＡLPHA#1001']){
     assert.throws(()=>parseRecent(document(row(),name)),{code:'GAME_ID_FORMAT'});
   }
 });
